@@ -1,7 +1,7 @@
 # Contributing to XVARNA
 
-XVARNA is in its bootstrap phase. Contributions are welcome when they preserve
-the contracts in `XVARNA_MASTER_SPEC.md`.
+Contributions are welcome when they preserve the contracts documented in
+[`docs/architecture/master-spec.md`](docs/architecture/master-spec.md).
 
 ## Development flow
 

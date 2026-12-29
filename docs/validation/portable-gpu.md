@@ -62,4 +62,4 @@ Performance claims require Release builds, warmed runs, the master-spec referenc
 
 - wgpu device/queue and adapter contracts: <https://docs.rs/wgpu/30.0.1/wgpu/>
 - WebGPU specification: <https://www.w3.org/TR/webgpu/>
-- XVARNA canonical CPU/reference contracts in `docs/validation/` and `XVARNA_MASTER_SPEC.md`
+- XVARNA canonical CPU/reference contracts in `docs/validation/` and `docs/architecture/master-spec.md`

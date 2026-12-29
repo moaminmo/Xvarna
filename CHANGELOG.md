@@ -5,11 +5,9 @@
 Added an executable real-Radiance acceptance fixture. Production export and runner reproduce uniform-sky illuminance and Lambertian ground interreflection within specified analytical tolerances on Radiance 6.0.2.
 
 
-## Unreleased — source release review, 2026-09-18
+## Unreleased — 2026-09-18
 
-Isolate Grasshopper scheduler scopes by solve iteration; added a concurrent-iteration regression. Clarified software citation metadata.
-
-Added a practical source-release guide, reproducible issue form and citation metadata; refreshed README navigation and evidence. See [SOURCE-RELEASE.md](SOURCE-RELEASE.md) for remaining acceptance gates.
+Isolated Grasshopper scheduler scopes by solve iteration and added a concurrent-iteration regression test. Clarified software citation metadata and reproducible issue reporting.
 
 All notable changes to XVARNA will be documented in this file.
 
