@@ -13,8 +13,8 @@ use super::{
     EpwDataPeriod, EpwLocation, EpwMissingCounts, EpwRecord, EpwWeather, SolarLocation,
     SolarOptions, TimeSample, calculate_sun_set, epw::weather_hash,
 };
-use chrono::{Datelike, NaiveDate, TimeDelta, Timelike, Utc};
 use core::fmt;
+use jiff::{SignedDuration, Timestamp, civil::Date, tz::TimeZone};
 
 /// Missing radiation handling selected explicitly by a caller.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -373,15 +373,14 @@ pub fn select_weather(
     let mut weighted_hours = 0.0;
     let offset_seconds = (weather.location.time_zone_hours * 3_600.0).round() as i64;
     for (index, record) in weather.records.iter().enumerate() {
-        let Some(local) = chrono::DateTime::<Utc>::from_timestamp(
-            record.midpoint_unix_seconds_utc + offset_seconds,
-            0,
-        ) else {
+        let Ok(local) = Timestamp::from_second(record.midpoint_unix_seconds_utc + offset_seconds)
+        else {
             continue;
         };
+        let local = local.to_zoned_datetime(TimeZone::UTC);
         let month_bit = 1_u16 << (record.month - 1);
         let weekday =
-            usize::try_from(local.weekday().num_days_from_monday()).expect("weekday fits");
+            usize::try_from(local.weekday().to_monday_zero_offset()).expect("weekday fits");
         let weekday_bit = 1_u8 << weekday;
         let hour = usize::try_from(local.hour()).expect("hour fits");
         let holiday = occupancy.holidays.contains(&(record.month, record.day));
@@ -569,20 +568,42 @@ pub fn parse_wea(text: &str) -> Result<EpwWeather, WeaError> {
     let mut records = Vec::with_capacity(rows.len());
     let mut samples = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
-        let date = NaiveDate::from_ymd_opt(year, u32::from(row.month), u32::from(row.day))
+        let date = i16::try_from(year)
+            .ok()
+            .and_then(|y| Date::new(y, row.month.cast_signed(), row.day.cast_signed()).ok())
             .ok_or(WeaError::InvalidRecord(index + 1))?;
-        let local_midpoint = date.and_hms_opt(0, 0, 0).expect("midnight exists")
-            + TimeDelta::milliseconds((row.hour * 3_600_000.0).round() as i64);
-        let midpoint = local_midpoint.and_utc().timestamp() - offset_seconds;
+        let midnight = date.at(0, 0, 0, 0);
+        let local_midpoint = midnight
+            .checked_add(SignedDuration::from_millis(
+                (row.hour * 3_600_000.0).round() as i64,
+            ))
+            .map_err(|_| WeaError::InvalidRecord(index + 1))?;
+        let midpoint = local_midpoint
+            .to_zoned_datetime(TimeZone::UTC)
+            .map_err(|_| WeaError::InvalidRecord(index + 1))?
+            .timestamp()
+            .as_second()
+            - offset_seconds;
         samples.push(TimeSample {
             unix_seconds_utc: midpoint,
             duration_hours,
             weight: 1.0,
         });
-        let local_end =
-            local_midpoint + TimeDelta::milliseconds((duration_hours * 1_800_000.0).round() as i64);
-        let seconds =
-            (local_end - date.and_hms_opt(0, 0, 0).expect("midnight exists")).num_seconds();
+        let local_end = local_midpoint
+            .checked_add(SignedDuration::from_millis(
+                (duration_hours * 1_800_000.0).round() as i64,
+            ))
+            .map_err(|_| WeaError::InvalidRecord(index + 1))?;
+        let seconds = local_end
+            .to_zoned_datetime(TimeZone::UTC)
+            .map_err(|_| WeaError::InvalidRecord(index + 1))?
+            .timestamp()
+            .as_second()
+            - midnight
+                .to_zoned_datetime(TimeZone::UTC)
+                .map_err(|_| WeaError::InvalidRecord(index + 1))?
+                .timestamp()
+                .as_second();
         let (hour, minute) = if seconds >= 86_400 {
             (24_u8, 60_u8)
         } else {
@@ -668,12 +689,27 @@ fn infer_wea_duration(rows: &[WeaRow], year: i32) -> Result<f64, WeaError> {
     }
     let mut smallest = f64::INFINITY;
     for pair in rows.windows(2) {
-        let first = NaiveDate::from_ymd_opt(year, u32::from(pair[0].month), u32::from(pair[0].day))
+        let first = i16::try_from(year)
+            .ok()
+            .and_then(|y| Date::new(y, pair[0].month.cast_signed(), pair[0].day.cast_signed()).ok())
             .ok_or(WeaError::UnsupportedResolution)?;
-        let second =
-            NaiveDate::from_ymd_opt(year, u32::from(pair[1].month), u32::from(pair[1].day))
-                .ok_or(WeaError::UnsupportedResolution)?;
-        let days = (second - first).num_days() as f64;
+        let second = i16::try_from(year)
+            .ok()
+            .and_then(|y| Date::new(y, pair[1].month.cast_signed(), pair[1].day.cast_signed()).ok())
+            .ok_or(WeaError::UnsupportedResolution)?;
+        let first_sec = first
+            .at(0, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .map_err(|_| WeaError::UnsupportedResolution)?
+            .timestamp()
+            .as_second();
+        let second_sec = second
+            .at(0, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .map_err(|_| WeaError::UnsupportedResolution)?
+            .timestamp()
+            .as_second();
+        let days = ((second_sec - first_sec) / 86_400) as f64;
         let difference = days.mul_add(24.0, pair[1].hour - pair[0].hour);
         if difference > 0.0 {
             smallest = smallest.min(difference);
@@ -977,12 +1013,13 @@ mod tests {
     fn intentional_leap_day_removal_is_not_a_source_gap() {
         let mut weather = parse_wea(WEA).unwrap();
         let template = weather.records[0].clone();
-        let start = chrono::NaiveDate::from_ymd_opt(2024, 2, 28)
+        let start = Date::new(2024, 2, 28)
             .unwrap()
-            .and_hms_opt(23, 30, 0)
+            .at(23, 30, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
             .unwrap()
-            .and_utc()
-            .timestamp();
+            .timestamp()
+            .as_second();
         weather.records = (0..26)
             .map(|i| {
                 let mut record = template.clone();

@@ -1,8 +1,8 @@
 //! Strict, dependency-light `EnergyPlus` Weather (EPW) ingestion.
 
 use super::{SolarLocation, TimeSample};
-use chrono::{NaiveDate, TimeDelta};
 use core::fmt;
+use jiff::{SignedDuration, civil::Date, tz::TimeZone};
 
 const HEADER_LINE_COUNT: usize = 8;
 const MINIMUM_DATA_FIELDS: usize = 33;
@@ -223,18 +223,35 @@ pub fn with_simulation_year(weather: &EpwWeather, year: i32) -> Result<EpwWeathe
     #[allow(clippy::cast_possible_truncation)]
     let offset = (weather.location.time_zone_hours * 3600.0).round() as i64;
     for (index, record) in result.records.iter_mut().enumerate() {
-        let date = NaiveDate::from_ymd_opt(year, u32::from(record.month), u32::from(record.day))
+        let date = i16::try_from(year)
+            .ok()
+            .and_then(|y| Date::new(y, record.month.cast_signed(), record.day.cast_signed()).ok())
             .ok_or(EpwError::InvalidField {
                 line: index + 9,
                 field: "simulation calendar date",
             })?;
-        let end = date.and_hms_opt(0, 0, 0).expect("midnight")
-            + TimeDelta::hours(i64::from(record.hour - 1))
-            + TimeDelta::minutes(i64::from(record.minute));
+        let end = date
+            .at(0, 0, 0, 0)
+            .checked_add(
+                SignedDuration::from_hours(i64::from(record.hour - 1))
+                    + SignedDuration::from_mins(i64::from(record.minute)),
+            )
+            .map_err(|_| EpwError::InvalidField {
+                line: index + 9,
+                field: "simulation calendar date",
+            })?;
         #[allow(clippy::cast_possible_truncation)]
         let half_interval_seconds = (record.duration_hours * 1800.0).round() as i64;
-        record.midpoint_unix_seconds_utc =
-            end.and_utc().timestamp() - offset - half_interval_seconds;
+        record.midpoint_unix_seconds_utc = end
+            .to_zoned_datetime(TimeZone::UTC)
+            .map_err(|_| EpwError::InvalidField {
+                line: index + 9,
+                field: "simulation calendar date",
+            })?
+            .timestamp()
+            .as_second()
+            - offset
+            - half_interval_seconds;
     }
     result.content_hash = weather_hash(
         &result.location,
@@ -369,12 +386,13 @@ fn parse_record(
             field: "end-of-interval time",
         });
     }
-    let date = NaiveDate::from_ymd_opt(year, u32::from(month), u32::from(day)).ok_or(
-        EpwError::InvalidField {
+    let date = i16::try_from(year)
+        .ok()
+        .and_then(|y| Date::new(y, month.cast_signed(), day.cast_signed()).ok())
+        .ok_or(EpwError::InvalidField {
             line: line_number,
             field: "calendar date",
-        },
-    )?;
+        })?;
     let duration_minutes = i64::from(60 / records_per_hour);
     if i64::from(minute) % duration_minutes != 0 {
         return Err(EpwError::InvalidField {
@@ -383,15 +401,28 @@ fn parse_record(
         });
     }
     let local_end = date
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight is representable")
-        + TimeDelta::hours(i64::from(hour - 1))
-        + TimeDelta::minutes(i64::from(minute));
+        .at(0, 0, 0, 0)
+        .checked_add(
+            SignedDuration::from_hours(i64::from(hour - 1))
+                + SignedDuration::from_mins(i64::from(minute)),
+        )
+        .map_err(|_| EpwError::InvalidField {
+            line: line_number,
+            field: "calendar date",
+        })?;
     let offset_seconds = (time_zone_hours * 3_600.0).round();
     #[allow(clippy::cast_possible_truncation)]
     let offset_seconds = offset_seconds as i64;
-    let midpoint_unix_seconds_utc =
-        local_end.and_utc().timestamp() - offset_seconds - duration_minutes * 30;
+    let midpoint_unix_seconds_utc = local_end
+        .to_zoned_datetime(TimeZone::UTC)
+        .map_err(|_| EpwError::InvalidField {
+            line: line_number,
+            field: "calendar date",
+        })?
+        .timestamp()
+        .as_second()
+        - offset_seconds
+        - duration_minutes * 30;
     let (global_horizontal_wh_m2, global_horizontal_missing) = parse_radiation(fields[13]);
     let (direct_normal_wh_m2, direct_normal_missing) = parse_radiation(fields[14]);
     let (diffuse_horizontal_wh_m2, diffuse_horizontal_missing) = parse_radiation(fields[15]);
@@ -574,12 +605,13 @@ mod tests {
     fn hourly_interval_is_converted_from_local_end_to_utc_midpoint() {
         let weather = parse_epw(&(HEADERS.to_owned() + &record(1, "100", "200", "50", "0.2")))
             .expect("fixture parses");
-        let expected = NaiveDate::from_ymd_opt(2023, 12, 31)
+        let expected = Date::new(2023, 12, 31)
             .expect("date")
-            .and_hms_opt(21, 0, 0)
-            .expect("time")
-            .and_utc()
-            .timestamp();
+            .at(21, 0, 0, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .expect("utc")
+            .timestamp()
+            .as_second();
         assert_eq!(weather.records[0].midpoint_unix_seconds_utc, expected);
         assert_eq!(weather.records[0].duration_hours, 1.0);
         assert_eq!(weather.records[0].direct_normal_wh_m2, 200.0);
@@ -612,12 +644,13 @@ mod tests {
             + "2024,6,1,1,15,A,20,0,0,90000,0,0,10,20,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.25,0,0,0\n";
         let weather = parse_epw(&source).expect("subhourly fixture parses");
         assert_eq!(weather.records[0].duration_hours, 0.25);
-        let expected = NaiveDate::from_ymd_opt(2024, 5, 31)
+        let expected = Date::new(2024, 5, 31)
             .expect("date")
-            .and_hms_opt(20, 37, 30)
-            .expect("time")
-            .and_utc()
-            .timestamp();
+            .at(20, 37, 30, 0)
+            .to_zoned_datetime(TimeZone::UTC)
+            .expect("utc")
+            .timestamp()
+            .as_second();
         assert_eq!(weather.records[0].midpoint_unix_seconds_utc, expected);
     }
 

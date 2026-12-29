@@ -88,7 +88,7 @@ Key outputs land under `artifacts/native/win-x64/xvarna_core.dll`, `artifacts/cl
 - Fast daylight omits multi-bounce interreflection and is not an LM-83 certification workflow; use the Radiance runner when interreflection matters.
 - Solar envelope and PV potential calculations are early-massing screening proxies, not zoning compliance or bankable yield models.
 - Automated GPU checks cover NVIDIA and Intel Vulkan adapters; AMD testing, long-duration soak runs, code signing, and interactive GH2 canvas acceptance remain open before a final `1.0.0` release.
-- `chrono` (`0.4.46`) is retained for weather/timestamp parsing; note upstream RustSec advisory `RUSTSEC-2026-0543` marking `chrono` unmaintained.
+- Direct weather/timestamp code uses `jiff` (`1.1.1`); `chrono` (`0.4.46`, `RUSTSEC-2026-0543` unmaintained) remains only as a transitive dependency of `arrow-array` (`60.3.0`).
 
 ## Contributing & license
 

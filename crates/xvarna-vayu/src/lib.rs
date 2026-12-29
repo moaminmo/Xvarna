@@ -788,6 +788,9 @@ impl PortableGpu {
             // wgpu defaults here can create a lower-limit logical device and
             // defer an oversized-buffer failure until Queue::write_buffer.
             required_limits: limits.clone(),
+            default_queue: wgpu::QueueDescriptor {
+                label: Some("XVARNA VAYU queue"),
+            },
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
@@ -1092,7 +1095,7 @@ impl PortableGpu {
                 }
                 self.device
                     .poll(wgpu::PollType::Wait {
-                        submission_index: Some(submission),
+                        submission_index: submission,
                         timeout: None,
                     })
                     .map_err(|error| self.execution_error(error.to_string()))?;

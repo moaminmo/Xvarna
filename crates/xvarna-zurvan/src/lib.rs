@@ -16,9 +16,9 @@ pub use weather::{
     write_weather_csv,
 };
 
-use chrono::{DateTime, Utc};
 use core::fmt;
-use solar_positioning::{RefractionCorrection, spa};
+use jiff::Timestamp;
+use solar_positioning::{Location, RefractionCorrection, SolarPositions};
 use xvarna_geometry::Vec3;
 
 /// One weighted UTC interval used by annual or custom studies.
@@ -39,7 +39,7 @@ impl TimeSample {
         duration_hours: f64,
         weight: f64,
     ) -> Result<Self, TimeError> {
-        if DateTime::<Utc>::from_timestamp(unix_seconds_utc, 0).is_none() {
+        if Timestamp::from_second(unix_seconds_utc).is_err() {
             return Err(TimeError::InvalidTimestamp);
         }
         if !duration_hours.is_finite() || duration_hours <= 0.0 {
@@ -199,19 +199,24 @@ pub fn calculate_sun_set(
     };
     let rotation = options.north_rotation_degrees.to_radians();
     let (rotation_sine, rotation_cosine) = rotation.sin_cos();
+    let spa_location = Location {
+        latitude: location.latitude_degrees,
+        longitude: location.longitude_degrees,
+    };
+    let calculator = SolarPositions::new();
     let mut sun_samples = Vec::with_capacity(samples.len());
     for sample in samples {
-        let timestamp = DateTime::<Utc>::from_timestamp(sample.unix_seconds_utc, 0)
-            .ok_or(TimeError::InvalidTimestamp)?;
-        let position = spa::solar_position(
-            timestamp,
-            location.latitude_degrees,
-            location.longitude_degrees,
-            location.elevation_meters,
-            options.delta_t_seconds,
-            refraction,
-        )
-        .map_err(|_| TimeError::SolarCalculation)?;
+        let timestamp = Timestamp::from_second(sample.unix_seconds_utc)
+            .map_err(|_| TimeError::InvalidTimestamp)?;
+        let position = calculator
+            .at(
+                timestamp,
+                spa_location,
+                location.elevation_meters,
+                options.delta_t_seconds,
+                refraction,
+            )
+            .map_err(|_| TimeError::SolarCalculation)?;
         let altitude_degrees = position.elevation_angle();
         let azimuth_degrees = position.azimuth();
         let altitude = altitude_degrees.to_radians();
@@ -339,9 +344,9 @@ mod tests {
     #[test]
     fn nrel_spa_golden_case_matches_published_angles() {
         let timestamp = "2003-10-17T19:30:30Z"
-            .parse::<DateTime<Utc>>()
+            .parse::<Timestamp>()
             .expect("golden timestamp")
-            .timestamp();
+            .as_second();
         let schedule = [TimeSample::try_new(timestamp, 1.0, 1.0).expect("valid sample")];
         let result = calculate_sun_set(
             SolarLocation::try_new(39.742_476, -105.178_6, 1_830.14).expect("valid location"),

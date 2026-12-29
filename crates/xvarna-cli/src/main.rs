@@ -12,7 +12,6 @@ mod study_platform;
 use advanced::{
     run_observer_path, run_optimizer_benchmark, run_study_rank, run_target_view, run_view_corridor,
 };
-use chrono::{DateTime, Utc};
 use compute::{run_backend_benchmark, run_cache, run_devices};
 use core::f64::consts::TAU;
 use daylight::{
@@ -25,6 +24,7 @@ use intelligence::{
     run_isovist_3d, run_landmark_visibility, run_solar_envelope, run_solar_scenarios,
 };
 use interop::{run_mesh_convert, run_scene_pack, run_scene_unpack, run_weather_convert};
+use jiff::Timestamp;
 use std::{
     fmt::Write as _,
     fs,
@@ -318,13 +318,14 @@ fn parse_sun_position_options(arguments: &[String]) -> Result<SunPositionCliOpti
                 solar.minimum_altitude_degrees = parse_number("min-altitude")?;
             }
             "--time" => {
-                let timestamp = DateTime::parse_from_rfc3339(value)
+                let timestamp = value
+                    .parse::<Timestamp>()
                     .map_err(|_| {
                         eprintln!(
                             "error: time must be RFC 3339 with an explicit offset, for example 2026-06-21T12:00:00+03:30"
                         );
                     })?
-                    .timestamp();
+                    .as_second();
                 times.push(timestamp);
             }
             unknown => {
@@ -376,11 +377,11 @@ fn print_sun_position_report(sun_set: &xvarna_zurvan::SunSet) {
         }
     );
     for sample in &sun_set.samples {
-        let timestamp = DateTime::<Utc>::from_timestamp(sample.unix_seconds_utc, 0)
-            .expect("validated solar timestamp");
+        let timestamp =
+            Timestamp::from_second(sample.unix_seconds_utc).expect("validated solar timestamp");
         println!(
             "{}  altitude={:.8} deg  azimuth={:.8} deg  vector=({:.10}, {:.10}, {:.10})  active={}",
-            timestamp.to_rfc3339(),
+            timestamp,
             sample.altitude_degrees,
             sample.azimuth_degrees,
             sample.direction.x,

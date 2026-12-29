@@ -11,7 +11,7 @@ homepage.workspace = true
 
 [dependencies]
 blake3.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true

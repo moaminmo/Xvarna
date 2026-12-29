@@ -139,7 +139,7 @@ impl EvidencePassport {
             || self.method.trim().is_empty()
             || self.engine_version.trim().is_empty()
             || self.backend.trim().is_empty()
-            || chrono::DateTime::parse_from_rfc3339(&self.generated_utc).is_err()
+            || self.generated_utc.parse::<jiff::Timestamp>().is_err()
             || self.variant_id == Some(0)
             || self.assumptions.iter().any(|value| value.trim().is_empty())
             || self.limitations.iter().any(|value| value.trim().is_empty())

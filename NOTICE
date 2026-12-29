@@ -6,14 +6,14 @@ This product includes software developed by the XVARNA project.
 The native binaries include the following direct open-source dependencies:
 
 - BLAKE3 1.8.9, used under Apache-2.0.
-- Chrono 0.4.46, used under Apache-2.0.
+- Jiff 1.1.1, used under MIT / Unlicense.
 - Rayon 1.12.0, used under Apache-2.0.
-- solar-positioning 0.5.3, used under the MIT License reproduced below.
+- solar-positioning 0.8.1, used under the MIT License reproduced below.
 
 Transitive dependency versions are locked in Cargo.lock. Apache-2.0 terms are
 included in LICENSE. Source and license metadata are available from crates.io.
 
-solar-positioning 0.5.3
+solar-positioning 0.8.1
 Copyright (c) 2025 Klaus Brunner
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
